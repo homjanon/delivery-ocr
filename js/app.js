@@ -1,5 +1,6 @@
 // 主流程：上传 → 压缩图片 → 调视觉大模型 → 解析 JSON → 预览 → 生成 Excel
-// 所有模型均浏览器直连（各厂商原生支持 CORS，已实测预检返回 Access-Control-Allow-Origin），无需任何代理。
+// 通道说明：硅基流动 GLM-5.3-Flash、智谱 GLM-4.6v 浏览器直连；商汤 6.8-flash-lite 经自有 CF 代理（原生 OPTIONS 404 无法直连）；
+// Agnes 3.0 国内域名已被 DNS 污染/封禁，需系统代理（本机 clash）才能直连 —— 无代理时会自动降级到其他通道。
 (function () {
   const $ = id => document.getElementById(id);
   const status = $("status");
@@ -16,16 +17,24 @@
       thinking: "disabled"
     },
 
-    qwen35b: {
-      name: "硅基流动 Qwen3.5-35B-A3B（视觉·便宜·直连✅）",
+    glm53: {
+      name: "硅基流动 GLM-5.3-Flash（视觉·便宜·直连✅）",
       baseUrl: "https://api.siliconflow.cn/v1/chat/completions",
-      model: "Qwen/Qwen3.5-35B-A3B", key: "siliconflow"
+      model: "zai-org/GLM-5.3-Flash", key: "siliconflow"
     },
 
     agnes: {
       name: "Agnes 3.0-Flash（视觉·免费·直连✅）",
       baseUrl: "https://apihub.agnes-ai.com/v1/chat/completions",
       model: "agnes-3.0-flash", key: "agnes"
+    },
+
+    sensenova: {
+      name: "商汤日日新 6.8-Flash-Lite（视觉·经代理）",
+      baseUrl: "https://token.sensenova.cn/v1/chat/completions",
+      model: "sensenova-6.8-flash-lite", key: "sensenova",
+      proxy: "https://proxy.hellohopo.dpdns.org/",
+      bodyExtra: { reasoning_effort: "none" }
     },
   };
 
@@ -39,8 +48,8 @@
   const savedPreset = localStorage.getItem("do_preset");
   $("preset").value = (savedPreset && MODEL_PRESETS[savedPreset]) ? savedPreset : "agnes";
 
-  // 恢复 API Key（持久化）：zhipu / siliconflow / agnes
-  ["zhipu", "siliconflow", "agnes"].forEach(k => {
+  // 恢复 API Key（持久化）：zhipu / siliconflow / agnes / sensenova
+  ["zhipu", "siliconflow", "agnes", "sensenova"].forEach(k => {
     const el = $(k + "ApiKey");
     el.value = localStorage.getItem("do_" + k + "Key") || "";
     el.addEventListener("input", () => localStorage.setItem("do_" + k + "Key", el.value));
@@ -145,6 +154,7 @@
     body.max_tokens = 8192;
     if (cfg.thinking) body.thinking = { type: cfg.thinking };
     else body.chat_template_kwargs = { enable_thinking: false };
+    if (cfg.bodyExtra) Object.assign(body, cfg.bodyExtra);   // 预设级附加参数（商汤 reasoning_effort 等）
     body.stream = stream;
     // 空闲超时：流式 40s 内零数据（无任何思考/输出）即中断 → 触发降级；每收到一块数据即重置
     const ctl = new AbortController();
@@ -170,7 +180,7 @@
         if (!resp.body) return { error: "parse", msg: "no stream body" };
         const reader = resp.body.getReader();
         const dec = new TextDecoder();
-        let buf = "", full = "";
+        let buf = "", full = "", reason = "";
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
@@ -184,11 +194,13 @@
             if (!data || data === "[DONE]") continue;
             try {
               const j = JSON.parse(data);
-              const delta = (j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content) || "";
-              if (delta) { full += delta; opts.onToken(delta, full); }
+              const dd = (j.choices && j.choices[0] && j.choices[0].delta) || {};
+              if (dd.content) { full += dd.content; opts.onToken(dd.content, full); }
+              else if (dd.reasoning_content) { reason += dd.reasoning_content; }   // 商汤等：答案可能落在 reasoning_content
             } catch (e) {}
           }
         }
+        if (!full && reason) full = reason;   // 无 content 时回退到 reasoning_content
         if (!full) return { error: "empty" };
         if (opts.json) {
           try { return { content: extractJSON(full), raw: full }; }
@@ -215,10 +227,16 @@
     const usable = order.filter(p => $(MODEL_PRESETS[p].key + "ApiKey").value.trim());
     if (!usable.length) return { error: "nokey" };
     const MAX_ROUNDS = opts.maxRounds || 3;
+    const dead = new Set();        // 本次识别中已"网络级失联"的通道 → 后续轮次跳过（避免每轮白等连接超时）
+    const deadLogged = new Set();
     let lastErr = null, first = true;
     for (let round = 0; round < MAX_ROUNDS; round++) {
       for (const p of usable) {
         if (opts.signal && opts.signal.aborted) return { error: "stopped" };
+        if (dead.has(p)) {
+          if (!deadLogged.has(p)) { log("⏭️ 跳过已失联通道：" + MODEL_PRESETS[p].name); deadLogged.add(p); }
+          continue;
+        }
         const p0 = MODEL_PRESETS[p];
         const cfg = Object.assign({}, p0, { apiKey: $(p0.key + "ApiKey").value.trim() });
         if (!first) {
@@ -233,6 +251,7 @@
           if (!r.error) return r;
           lastErr = r;
           log("✗ " + cfg.name + (direct ? "（直连兜底）" : "") + " 失败：" + errMsg(r));
+          if (r.error === "net") dead.add(p);   // 网络连不通 → 本次识别后续轮次不再重试该通道
         }
       }
     }
@@ -241,7 +260,7 @@
 
   function errMsg(e) {
     if (e.status === 401) return "API Key 无效或已失效（401）：请检查本页对应 Key 框是否填入完整正确的 Key（前后无空格、格式完整）" + (e.msg ? "｜" + e.msg.slice(0, 120) : "");
-    if (e.status === 403) return "无权限或账户余额不足（403）：glm-4.6v / Qwen3.5-35B-A3B 为付费模型，需账户有余额并已开通" + (e.msg ? "｜" + e.msg.slice(0, 120) : "");
+    if (e.status === 403) return "无权限或账户余额/积分不足（403）：智谱 glm-4.6v、硅基流动 GLM-5.3-Flash、商汤 6.8-flash-lite 均需账户有余额/积分" + (e.msg ? "｜" + e.msg.slice(0, 120) : "");
     const hints = {
       nokey: "未配置可用的 API Key",
       stopped: "已手动停止",
