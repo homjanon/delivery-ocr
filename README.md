@@ -24,23 +24,31 @@
 ```
 
 ### 模型预设（网页版）
-页面下拉直接切换；**硅基流动 GLM-5.3-Flash、智谱 GLM-4.6v 浏览器直连；商汤 6.8-Flash-Lite 经自有 CF 代理；Agnes 3.0 国内需系统代理**：
+页面下拉直接切换，**顺序即优先级，失败自动按序降级**：**商汤经自有 CF 代理；Agnes 国内需系统代理；硅基流动直连**：
 
-| 预设 | Key 框 | 端点 | 视觉? | 费用 |
-|---|---|---|---|---|
-| **Agnes 3.0-Flash（默认）** | Agnes Key | `apihub.agnes-ai.com/v1/chat/completions` | ✅ | 免费（512K 上下文·最大输出 64K） |
-| **硅基流动 GLM-5.3-Flash** | 硅基流动 Key | `api.siliconflow.cn/v1/chat/completions` | ✅ | 便宜·直连 |
-| **智谱 GLM-4.6v** | 智谱 Key | `open.bigmodel.cn/api/paas/v4/chat/completions` | ✅ | 付费旗舰（需余额） |
-| **商汤日日新 6.8-Flash-Lite** | 商汤 Key | `token.sensenova.cn/v1/chat/completions` | ✅ | 积分制（公测免费额度） |
+| 顺序 | 预设 | Key 框 | 端点 | 视觉? | 费用/备注 |
+|---|---|---|---|---|---|
+| **① 首选** | **商汤日日新 6.8-Flash-Lite** | 商汤 Key | `token.sensenova.cn/v1/chat/completions` | ✅ | 积分制（260K 上下文/最大输出 64K）·**实测最快最好** |
+| **② 备用** | **Agnes 3.0-Flash** | Agnes Key | `apihub.agnes-ai.com/v1/chat/completions` | ✅ | 免费（512K/64K）·国内需系统代理 |
+| **③ 备用** | **硅基流动 GLM-5.3-Flash** | 硅基流动 Key | `api.siliconflow.cn/v1/chat/completions` | ✅ | 便宜·浏览器直连 |
 
-> 🌐 **通道可达性核查（2026-12-14）**：**Agnes 域名在国内已遭 DNS 污染/封禁**——`apihub.agnes-ai.com` 被解析到 Facebook 段 IP（`2a03:2880:…face:b00c`、`31.13.75.5`）及投毒 IP，TCP 直连 20s 全超时；本机开系统代理（clash 等）时实测 200 OK / 2s。**无代理时它会自动降级到其他通道**。硅基流动 GLM-5.3-Flash 与智谱 GLM-4.6v 直连正常。**商汤原生 OPTIONS 预检返回 404 → 浏览器无法直连，故走自有 CF 代理**（`proxy.hellohopo.dpdns.org`，转发实测正常）。
-> 🔧 **2026-12-14 变更**：硅基流动预设的 `Qwen/Qwen3.5-35B-A3B`（偏慢）→ **`zai-org/GLM-5.3-Flash`**（实测带图 200 OK / 3.9s，视觉正常，同一把硅基 Key）；新增商汤日日新 `sensenova-6.8-flash-lite` 预设（`reasoning_effort:"none"`，并兼容其答案可能落在 `reasoning_content` 的情况）。
-> 默认预设仍为 **Agnes 3.0-Flash**（保留，等国内恢复后可直接用）；**硅基流动 GLM-5.3-Flash**、**智谱 GLM-4.6v**、**商汤 6.8-Flash-Lite** 为备用。各模型均关闭思考模式并设 `max_tokens:8192`，避免 JSON 被截断。
-> 🔄 **Agnes 升级（2026-09-19）**：原 `agnes-2.0-flash` 已被官方标记 **Deprecated（下线）**，本项目已迁移到 **`agnes-3.0-flash`**（同一 Base URL / 端点 / 参数结构，仅改 model 名；实测支持 base64 内联图 + SSE 流式）。官方文档推荐的迁移目标为 `agnes-2.5-flash`，3.0 若异常可退此档。
-> ⚡ **SSE 流式 + 超时降级（2026-08-08）**：识别改为流式输出（内容边生成边在「③ 识别结果预览」上方滚动显示，体感提速）；**空闲超时 40s**（**指"连续 40s 零数据"而非总时长上限**——一旦收到任何输出就重置计时，慢但持续吐字的批次不会被误切；只有 40s 内一点数据都没有——含"有响应头但无正文"的情况——才中断并自动切换下一个有 Key 的模型）；**最多 3 轮循环切换**（每个有 Key 的模型按顺序反复尝试，任意一轮成功即停，可点「停止」按钮随时中止）；**网络级失联的通道在本次识别后续轮次自动跳过**（打印「⏭️ 跳过已失联通道」，避免每轮白等连接超时）；模型偶发输出 JSON 对象而非数组时会自动归一化为数组。
-> 📊 **实测参考（2026-12-14）**：Agnes 走系统代理最快（约 2s）；硅基流动 GLM-5.3-Flash 约 3.9s；智谱 GLM-4.6v 约 3.2s；商汤经 CF 代理可用（需自填 Key）。
+> 🗑️ **智谱 GLM-4.6v 已于 2026-12-14 移除**：用户实测不可用（疑似免费额度不足/不给用），预设/下拉/Key 框一并删除。
+
+### 关闭思考（Thinking）——三家官方写法不同，均已按官方文档对齐
+| 模型 | 官方关闭方式 | 实测效果 |
+|---|---|---|
+| 商汤 6.8-Flash-Lite | `reasoning_effort: "none"`（默认 `medium`；官方唯一开关） | ✅ 生效（关掉后最快） |
+| Agnes 3.0-Flash | `chat_template_kwargs: { "enable_thinking": false }`（官方 OpenAI 兼容格式；Anthropic 格式为 `thinking:{type:...}`） | ✅ 默认本就不思考（实测 reasoning 字数 0） |
+| 硅基流动 GLM-5.3-Flash | **顶层** `enable_thinking: false`（官方推荐；另有 `thinking_budget` 控制思维链长度，官方注明仅 Qwen3 系列严格遵守） | ⚠️ **该模型不遵守**：关掉仍输出 reasoning_content（实测 264–1858 字），属模型侧强制思考 |
+
+> **关思考确实更快**：思考阶段的 token 纯属额外延迟。实测（同一张图、流式、硅基流动 GLM-5.3-Flash）：带约 900 字 reasoning 时首字 4.8s / 总 5.7s；Agnes 关思考后首字 **1.2s** / 总 1.5s。**结论：结构化的 OCR 抽取不需要思考，关掉更快也更省 token。**
+> ⚠️ 注意：早期版本把 `enable_thinking` 放在 `chat_template_kwargs` 里发给硅基流动，**位置不对**（官方要求顶层），等于没发；现已改为各预设独立 `think` 字段，按上表官方写法发送。
+> 默认预设为 **商汤日日新 6.8-Flash-Lite**；三者均设 `max_tokens:8192`，避免 JSON 被截断。
+> 🌐 **通道可达性核查（2026-12-14）**：**Agnes 域名在国内已遭 DNS 污染/封禁**——`apihub.agnes-ai.com` 被解析到 Facebook 段 IP（`2a03:2880:…face:b00c`、`31.13.75.5`）及投毒 IP，TCP 直连 20s 全超时；本机开系统代理（clash 等）时实测 200 OK / 2s。**无代理时它会自动降级到其他通道**。硅基流动 GLM-5.3-Flash 直连正常。**商汤原生 OPTIONS 预检返回 404 → 浏览器无法直连，故走自有 CF 代理**（`proxy.hellohopo.dpdns.org`，转发实测正常）。
+> ⚡ **SSE 流式 + 超时降级（2026-08-08 起）**：识别改为流式输出（内容边生成边在「③ 识别结果预览」上方滚动显示，体感提速）；**空闲超时 40s**（**指"连续 40s 零数据"而非总时长上限**——一旦收到任何输出就重置计时，慢但持续吐字的批次不会被误切；只有 40s 内一点数据都没有——含"有响应头但无正文"的情况——才中断并自动切换下一个有 Key 的模型）；**最多 3 轮循环切换**（每个有 Key 的模型按顺序反复尝试，任意一轮成功即停，可点「停止」按钮随时中止）；**网络级失联的通道在本次识别后续轮次自动跳过**（打印「⏭️ 跳过已失联通道」，避免每轮白等连接超时）；模型偶发输出 JSON 对象而非数组时会自动归一化为数组。
 > 💡 **报错定位**：每个通道失败都会打印「✗ 通道名 失败：原因」；**401 = Key 无效/已注销**（需到平台重新生成并填入），**403 = 无权限/余额/积分不足**。
-> 历史上曾内置「硅基流动 Qwen3.5-397B-A17B」「商汤 SenseNova（旧版）」预置，均已换代或移除。
+> 🔄 **Agnes 升级（2026-09-19）**：原 `agnes-2.0-flash` 已被官方标记 **Deprecated（下线）**，本项目已迁移到 **`agnes-3.0-flash`**（同一 Base URL / 端点 / 参数结构，仅改 model 名；实测支持 base64 内联图 + SSE 流式）。官方推荐的迁移目标为 `agnes-2.5-flash`，3.0 若异常可退此档。
+> 历史上曾内置「硅基流动 Qwen3.5-397B-A17B」「硅基流动 Qwen3.5-35B-A3B」「商汤 SenseNova（旧版）」「智谱 GLM-4.6v」预设，均已换代或移除。
 
 ### 使用
 1. GitHub Pages 打开站点（页面底部会显示「脚本版本」，用于确认是否为最新版）
@@ -68,7 +76,7 @@ GitHub Pages 对静态资源的强缓存策略实测为：`index.html` → **10 
 **判断/处理**：日志第一行没有「页面脚本版本 …」＝还在跑旧缓存 → **Ctrl+F5** 强制刷新；手机端可换无痕窗口、或在网址后加 `?x=1` 绕过。
 
 ### 关于 CORS（重要）
-- **硅基流动、智谱** 实测支持浏览器直连：OPTIONS 预检返回 `Access-Control-Allow-Origin` 及 `Allow-Headers`（含 `Authorization`、`Content-Type`），浏览器可直接 `fetch`，**无需代理**。
+- **硅基流动** 实测支持浏览器直连：OPTIONS 预检返回 `Access-Control-Allow-Origin` 及 `Allow-Headers`（含 `Authorization`、`Content-Type`），浏览器可直接 `fetch`，**无需代理**。
 - **Agnes 直连（CORS 没问题，问题在网络）**：`apihub.agnes-ai.com` 预检实测返回 `Access-Control-Allow-Origin: *`，浏览器可直连；但 **2026-12-14 起国内 DNS 被污染/封禁**（解析到 Facebook 段 IP、TCP 超时），必须开系统代理才能用。自有 CF 代理 `proxy.hellohopo.dpdns.org` → Agnes 仍被 Cloudflare 限流（**429 / code 1015**，秒回），故不给 Agnes 挂代理，改为靠系统代理 + 自动降级。
 - **Agnes 端点域名注意**：必须用 `apihub.agnes-ai.com`（实测 OPTIONS 预检 `Access-Control-Allow-Origin: *`）。其另一域名 `api.agnes-ai.com` 预检返回 404、**无 CORS 头**，浏览器直连会失败，切勿使用。Agnes 3.0-Flash 实测**支持 base64 `data:` 内联图片 + SSE 流式**（与本项目发送方式一致），512K 上下文、免费。
 - **商汤 SenseNova 不能浏览器直连，已改为经自有 CF 代理**：其 `token.sensenova.cn` OPTIONS 预检返回 **404**（无 CORS），但**经 `proxy.hellohopo.dpdns.org` 转发实测正常**（转发后 401 = 通）。故 `sensenova` 预设在 `MODEL_PRESETS` 里挂了 `proxy`，浏览器侧由代理补 CORS。

@@ -1,6 +1,7 @@
 // 主流程：上传 → 压缩图片 → 调视觉大模型 → 解析 JSON → 预览 → 生成 Excel
-// 通道说明：硅基流动 GLM-5.3-Flash、智谱 GLM-4.6v 浏览器直连；商汤 6.8-flash-lite 经自有 CF 代理（原生 OPTIONS 404 无法直连）；
-// Agnes 3.0 国内域名已被 DNS 污染/封禁，需系统代理（本机 clash）才能直连 —— 无代理时会自动降级到其他通道。
+// 通道优先级：① 商汤日日新 6.8-Flash-Lite（经自有 CF 代理，实测最快最好） ② Agnes 3.0-Flash（国内需系统代理）
+//            ③ 硅基流动 GLM-5.3-Flash（直连·便宜）—— 三者互为降级备份。
+// 智谱 GLM-4.6v 已于 2026-12-14 移除（额度不够/不可用）。
 (function () {
   const $ = id => document.getElementById(id);
   const status = $("status");
@@ -9,35 +10,34 @@
   let stopCtl = null;  // 「停止」按钮的 AbortController
 
   // 脚本版本（每次改版本号即可一眼确认"浏览器跑的是不是最新代码"）
-  const APP_VER = "2026-12-14 19:55";
+  const APP_VER = "2026-12-14 20:10";
 
-  // 模型预设（baseUrl 已含完整 /chat/completions 端点，调用时直接 fetch(baseUrl)）
+  // 模型预设（声明顺序 = 下拉顺序 = 降级顺序；baseUrl 已含完整 /chat/completions 端点）
+  // think 字段 = 各厂商「关闭思考」的官方写法（三者互不相同，已按官方文档对齐）：
+  //   商汤   → reasoning_effort:"none"（官方唯一关闭方式，默认 medium）
+  //   Agnes  → chat_template_kwargs.enable_thinking:false（官方 OpenAI 兼容格式）
+  //   硅基流动 → 顶层 enable_thinking:false（官方推荐；实测该模型不遵守，仍会输出 reasoning_content）
   const MODEL_PRESETS = {
-    zhipu: {
-      name: "智谱 GLM-4.6v（视觉·直连✅）",
-      baseUrl: "https://open.bigmodel.cn/api/paas/v4/chat/completions",
-      model: "glm-4.6v", key: "zhipu",
-      thinking: "disabled"
-    },
-
-    glm53: {
-      name: "硅基流动 GLM-5.3-Flash（视觉·便宜·直连✅）",
-      baseUrl: "https://api.siliconflow.cn/v1/chat/completions",
-      model: "zai-org/GLM-5.3-Flash", key: "siliconflow"
-    },
-
-    agnes: {
-      name: "Agnes 3.0-Flash（视觉·免费·直连✅）",
-      baseUrl: "https://apihub.agnes-ai.com/v1/chat/completions",
-      model: "agnes-3.0-flash", key: "agnes"
-    },
-
     sensenova: {
-      name: "商汤日日新 6.8-Flash-Lite（视觉·经代理）",
+      name: "商汤日日新 6.8-Flash-Lite（首选·经 CF 代理）",
       baseUrl: "https://token.sensenova.cn/v1/chat/completions",
       model: "sensenova-6.8-flash-lite", key: "sensenova",
       proxy: "https://proxy.hellohopo.dpdns.org/",
-      bodyExtra: { reasoning_effort: "none" }
+      think: { reasoning_effort: "none" }
+    },
+
+    agnes: {
+      name: "Agnes 3.0-Flash（免费·需系统代理）",
+      baseUrl: "https://apihub.agnes-ai.com/v1/chat/completions",
+      model: "agnes-3.0-flash", key: "agnes",
+      think: { chat_template_kwargs: { enable_thinking: false } }
+    },
+
+    glm53: {
+      name: "硅基流动 GLM-5.3-Flash（便宜·直连）",
+      baseUrl: "https://api.siliconflow.cn/v1/chat/completions",
+      model: "zai-org/GLM-5.3-Flash", key: "siliconflow",
+      think: { enable_thinking: false }
     },
   };
 
@@ -47,12 +47,12 @@
   // 预设下拉变更即保存
   $("preset").addEventListener("change", () => localStorage.setItem("do_preset", $("preset").value));
 
-  // 恢复预设（默认 Agnes 3.0-Flash）
+  // 恢复预设（默认商汤日日新 6.8-Flash-Lite）
   const savedPreset = localStorage.getItem("do_preset");
-  $("preset").value = (savedPreset && MODEL_PRESETS[savedPreset]) ? savedPreset : "agnes";
+  $("preset").value = (savedPreset && MODEL_PRESETS[savedPreset]) ? savedPreset : "sensenova";
 
-  // 恢复 API Key（持久化）：zhipu / siliconflow / agnes / sensenova
-  ["zhipu", "siliconflow", "agnes", "sensenova"].forEach(k => {
+  // 恢复 API Key（持久化）：sensenova / agnes / siliconflow
+  ["sensenova", "agnes", "siliconflow"].forEach(k => {
     const el = $(k + "ApiKey");
     if (!el) return;                       // 旧版 HTML 里没有该框 → 跳过，不报错
     const stat = $(k + "ApiKeyStat");
@@ -170,9 +170,7 @@
     const stream = !!opts.onToken;
     const body = { model: cfg.model, messages, temperature: 0 };
     body.max_tokens = 8192;
-    if (cfg.thinking) body.thinking = { type: cfg.thinking };
-    else body.chat_template_kwargs = { enable_thinking: false };
-    if (cfg.bodyExtra) Object.assign(body, cfg.bodyExtra);   // 预设级附加参数（商汤 reasoning_effort 等）
+    if (cfg.think) Object.assign(body, cfg.think);   // 各厂商「关闭思考」的官方写法（见文件顶部注释）
     body.stream = stream;
     // 空闲超时：流式 40s 内零数据（无任何思考/输出）即中断 → 触发降级；每收到一块数据即重置
     const ctl = new AbortController();
@@ -278,7 +276,7 @@
 
   function errMsg(e) {
     if (e.status === 401) return "API Key 无效或已失效（401）：请检查本页对应 Key 框是否填入完整正确的 Key（前后无空格、格式完整）" + (e.msg ? "｜" + e.msg.slice(0, 120) : "");
-    if (e.status === 403) return "无权限或账户余额/积分不足（403）：智谱 glm-4.6v、硅基流动 GLM-5.3-Flash、商汤 6.8-flash-lite 均需账户有余额/积分" + (e.msg ? "｜" + e.msg.slice(0, 120) : "");
+    if (e.status === 403) return "无权限或账户余额/积分不足（403）：硅基流动 GLM-5.3-Flash、商汤 6.8-Flash-Lite 均需账户有余额/积分" + (e.msg ? "｜" + e.msg.slice(0, 120) : "");
     const hints = {
       nokey: "未配置可用的 API Key",
       stopped: "已手动停止",
