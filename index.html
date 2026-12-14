@@ -29,15 +29,19 @@
     <h3>API Key 设置（填一次永久记住，切换预设自动匹配对应 Key）</h3>
     <label>智谱 API Key（GLM-4.6v）
       <input id="zhipuApiKey" type="password" placeholder="粘贴智谱 API Key" autocomplete="off">
+      <span id="zhipuApiKeyStat" class="kstat"></span>
     </label>
     <label>硅基流动 API Key（GLM-5.3-Flash）
       <input id="siliconflowApiKey" type="password" placeholder="粘贴硅基流动 API Key" autocomplete="off">
+      <span id="siliconflowApiKeyStat" class="kstat"></span>
     </label>
     <label>Agnes API Key（3.0-Flash，免费）
       <input id="agnesApiKey" type="password" placeholder="粘贴 Agnes API Key" autocomplete="off">
+      <span id="agnesApiKeyStat" class="kstat"></span>
     </label>
     <label>商汤日日新 API Key（6.8-Flash-Lite）
       <input id="sensenovaApiKey" type="password" placeholder="粘贴商汤 API Key（sk- 开头）" autocomplete="off">
+      <span id="sensenovaApiKeyStat" class="kstat"></span>
     </label>
   </section>
 
@@ -61,12 +65,20 @@
     <div id="tableWrap" class="table-wrap"></div>
   </section>
 
-  <p class="foot">提示：API Key 不会上传到任何服务器，仅用于浏览器直连你填写的模型接口。个人自用请勿公开分享本页面。</p>
+  <p class="foot">提示：API Key 不会上传到任何服务器，仅用于浏览器直连你填写的模型接口。个人自用请勿公开分享本页面。<br>
+    <span id="ver" class="ver"></span>　·　页面功能异常请按 <b>Ctrl+F5</b> 强制刷新（手机端可换无痕窗口打开）</p>
 </div>
 
+<!-- vendor 库保持长缓存（体积大、极少变）；本地脚本用时间戳绕开 GitHub Pages 的 4 小时强缓存，
+     确保每次打开都拿到最新代码（避免"新 HTML + 旧 JS"导致功能静默失效）。 -->
 <script src="vendor/xlsx.full.min.js"></script>
-<script src="js/prompt.js"></script>
-<script src="js/excel.js"></script>
-<script src="js/app.js"></script>
+<script>
+  (function () {
+    var v = Date.now();
+    ["js/prompt.js", "js/excel.js", "js/app.js"].forEach(function (p) {
+      document.write('<script src="' + p + '?v=' + v + '"><\/script>');
+    });
+  })();
+</script>
 </body>
 </html>

@@ -8,6 +8,9 @@
   let lastWorkbook = null;
   let stopCtl = null;  // 「停止」按钮的 AbortController
 
+  // 脚本版本（每次改版本号即可一眼确认"浏览器跑的是不是最新代码"）
+  const APP_VER = "2026-12-14 19:55";
+
   // 模型预设（baseUrl 已含完整 /chat/completions 端点，调用时直接 fetch(baseUrl)）
   const MODEL_PRESETS = {
     zhipu: {
@@ -51,9 +54,24 @@
   // 恢复 API Key（持久化）：zhipu / siliconflow / agnes / sensenova
   ["zhipu", "siliconflow", "agnes", "sensenova"].forEach(k => {
     const el = $(k + "ApiKey");
-    el.value = localStorage.getItem("do_" + k + "Key") || "";
-    el.addEventListener("input", () => localStorage.setItem("do_" + k + "Key", el.value));
+    if (!el) return;                       // 旧版 HTML 里没有该框 → 跳过，不报错
+    const stat = $(k + "ApiKeyStat");
+    const saved = localStorage.getItem("do_" + k + "Key") || "";
+    el.value = saved;
+    if (stat && saved.trim()) { stat.textContent = "已从本机读取"; stat.classList.add("on"); }
+    const save = () => {
+      localStorage.setItem("do_" + k + "Key", el.value);
+      if (!stat) return;
+      const has = !!el.value.trim();
+      stat.textContent = has ? "✅ 已保存到本机" : "";
+      stat.classList.toggle("on", has);
+    };
+    el.addEventListener("input", save);
+    el.addEventListener("change", save);   // 粘贴后直接失焦也保证落库
   });
+
+  // 页脚显示脚本版本（用于判断浏览器是否还在跑旧缓存）
+  if ($("ver")) $("ver").textContent = "脚本版本 " + APP_VER;
 
   // ——— 图片压缩 ———
   function compressImage(file, maxDim = 2000, quality = 0.85) {
@@ -277,14 +295,36 @@
   $("runBtn").addEventListener("click", async () => {
     const presetKey = $("preset").value;
     const cfg = MODEL_PRESETS[presetKey];
-    const apiKey = $(cfg.key + "ApiKey").value.trim();
     const files = [...$("fileInput").files];
     const streamBox = $("streamBox");
 
-    if (!apiKey) { setStatus("请填写对应模型的 API Key"); return; }
-    if (!files.length) { setStatus("请先上传送货单图片"); return; }
+    // 防御：预设不存在 = 浏览器跑的是旧脚本（缓存），旧版完全没有 glm53 / sensenova 这两个预设
+    if (!cfg) {
+      const m = "❌ 模型预设 [" + presetKey + "] 不存在：页面脚本是旧版本（浏览器缓存）。请按 Ctrl+F5 强制刷新，手机端可换无痕窗口打开。当前脚本版本 " + APP_VER;
+      logEl.textContent = ""; log(m); setStatus("失败：页面脚本为旧版本，请 Ctrl+F5 强制刷新");
+      return;
+    }
+
+    const keyEl = $(cfg.key + "ApiKey");
+    const apiKey = keyEl ? keyEl.value.trim() : "";
+    if (!apiKey) {
+      const m = "❌ 未填写「" + cfg.name + "」的 API Key。请在「API Key 设置」里找到对应输入框粘贴后，再点识别。";
+      logEl.textContent = ""; log(m);
+      setStatus("失败：缺少 " + cfg.name + " 的 API Key");
+      if (keyEl) {
+        if (keyEl.scrollIntoView) keyEl.scrollIntoView({ block: "center", behavior: "smooth" });
+        keyEl.focus();
+      }
+      return;
+    }
+    if (!files.length) {
+      const m = "❌ 请先上传送货单图片（可多选，3–4 张）。";
+      logEl.textContent = ""; log(m); setStatus("失败：未选择图片");
+      return;
+    }
 
     logEl.textContent = "";
+    log("页面脚本版本 " + APP_VER);
     lastWorkbook = null;
     $("downloadBtn").disabled = true;
     $("tableWrap").innerHTML = "";
